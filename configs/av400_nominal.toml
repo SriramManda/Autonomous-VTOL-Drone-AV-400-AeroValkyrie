@@ -1,0 +1,106 @@
+# AV-400 "AeroValkyrie" Nominal Vehicle Configuration
+# Coordinate convention: Body FRD (Forward, Right, Down), Inertial NED (North, East, Down)
+# All units SI (kg, m, s, rad, N, W, V, K).
+
+[vehicle]
+name = "AV-400 AeroValkyrie"
+configuration = "4+1 Twin-Boom H-Tail QuadPlane eVTOL"
+mass_kg = 12.0               # MTOW (5.2 kg airframe + 4.3 kg battery + 2.5 kg payload)
+ixx_kgm2 = 1.45              # Roll moment of inertia
+iyy_kgm2 = 1.82              # Pitch moment of inertia
+izz_kgm2 = 2.95              # Yaw moment of inertia
+ixz_kgm2 = 0.08              # Product of inertia (xz-plane asymmetry)
+
+[geometry]
+wing_span_m = 2.80           # b
+wing_chord_m = 0.24          # Mean Aerodynamic Chord (c_bar)
+wing_area_m2 = 0.672         # S = b * c_bar
+boom_half_span_m = 0.52      # Lateral offset of lift booms from centerline
+rotor_fore_arm_m = 0.48      # Forward lift rotor x offset from CG
+rotor_aft_arm_m = 0.48       # Aft lift rotor x offset from CG
+rotor_vert_offset_m = -0.06  # Rotor plane slightly above CG (z_b < 0)
+pusher_arm_m = 0.72          # Aft pusher propeller behind CG
+
+[aerodynamics]
+# Main wing + fuselage + twin boom + H-tail lumped stability derivatives
+cl0 = 0.28                   # Zero-AoA lift coefficient (cambered low-Re airfoil)
+cl_alpha = 5.15              # Lift curve slope (1/rad)
+cl_q = 4.20                  # Pitch-rate lift derivative
+cl_de = 0.35                 # Elevator lift derivative
+cl_max = 1.42                # Positive stall CL
+cl_min = -0.95               # Negative stall CL
+alpha_stall_rad = 0.244      # ~14.0 deg onset of stall blend
+alpha_blend_rad = 0.055      # Smooth sigmoid transition width (Viterna-Corrigan blend)
+
+cd0 = 0.026                  # Zero-lift parasitic drag coefficient
+oswald_e = 0.84              # Oswald span efficiency factor
+cd_fuselage_flat_m2 = 0.032  # Effective broadside drag area for hover/vertical descent
+cd_wing_flat_m2 = 0.72       # Wing flat-plate drag area at 90 deg AoA
+
+cy_beta = -0.45              # Sideforce due to sideslip
+cy_r = 0.18
+cy_dr = 0.16
+
+cm0 = 0.025                  # Zero-AoA pitching moment
+cm_alpha = -0.82             # Static longitudinal stability (must be < 0)
+cm_q = -11.5                 # Pitch damping derivative (must be < 0)
+cm_de = -1.15                # Elevator control authority (positive cmd -> nose up when scaled)
+
+cl_beta = -0.14              # Dihedral effect (must be < 0)
+cl_p = -0.58                 # Roll damping (must be < 0)
+cl_r = 0.12
+cl_da = 0.26                 # Aileron roll authority
+cl_dr = 0.02
+
+cn_beta = 0.16               # Weathercock directional stability (must be > 0)
+cn_p = -0.05
+cn_r = -0.24                 # Yaw damping (must be < 0)
+cn_da = -0.03                # Adverse yaw
+cn_dr = -0.14
+
+max_elev_rad = 0.436         # +/- 25 deg
+max_ail_rad = 0.384          # +/- 22 deg
+max_rud_rad = 0.436          # +/- 25 deg
+
+[propulsion]
+# 4x vertical lift motors (18"x6.1" carbon props)
+num_lift_rotors = 4
+lift_prop_diameter_m = 0.4572
+lift_max_thrust_per_motor_n = 58.0   # Total 232 N (T/W = 1.97:1)
+lift_motor_tau_s = 0.055             # First-order ESC + rotor spin-up lag
+lift_torque_ratio_m = 0.028          # Reaction torque / thrust ratio (kQ/kT)
+lift_figure_of_merit = 0.72          # Hover aerodynamic efficiency (FM)
+lift_esc_efficiency = 0.87           # Motor + ESC electrical efficiency
+
+# 1x rear pusher propeller (14"x8" carbon prop)
+pusher_prop_diameter_m = 0.3556
+pusher_max_static_thrust_n = 62.0
+pusher_pitch_speed_ms = 39.0         # Airspeed at which static thrust approaches zero
+pusher_motor_tau_s = 0.09
+pusher_prop_efficiency = 0.76
+pusher_esc_efficiency = 0.89
+
+[battery]
+# 6S 20 Ah Li-Ion / LiPo hybrid pack (~444 Wh)
+cells_series = 6
+nominal_voltage_v = 22.2
+full_voltage_v = 25.2
+empty_voltage_v = 18.0
+capacity_ah = 20.0
+internal_resistance_ohm = 0.048
+avionics_power_w = 24.0
+payload_power_w = 18.0
+thermal_mass_j_per_k = 1850.0
+thermal_conv_w_per_k = 14.0
+ambient_temp_c = 15.0
+
+[envelope]
+cruise_airspeed_ms = 22.0
+min_fw_airspeed_ms = 14.8
+max_airspeed_ms = 30.0
+transition_start_ms = 13.5
+transition_end_ms = 19.5
+max_climb_rate_ms = 5.0
+max_descent_rate_ms = 3.5
+max_bank_rad = 0.61                  # 35 deg
+max_pitch_rad = 0.35                 # 20 deg

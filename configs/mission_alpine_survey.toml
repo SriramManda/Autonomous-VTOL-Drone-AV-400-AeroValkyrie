@@ -1,0 +1,34 @@
+# Autonomous Alpine Ridge Corridor Survey Mission
+# NED coordinates relative to launch pad origin (0, 0, 0)
+
+[mission]
+name = "Alpine Ridge Autonomous Survey"
+cruise_altitude_m = 95.0
+cruise_airspeed_ms = 22.0
+loiter_radius_m = 80.0
+loiter_duration_s = 12.0
+transition_heading_deg = 25.0
+takeoff_clearance_alt_m = 32.0
+landing_transition_alt_m = 40.0
+landing_acceptance_radius_m = 2.0
+max_duration_s = 260.0
+dt_s = 0.02                          # 50 Hz physics & control loop
+
+[environment]
+base_altitude_msl_m = 1200.0
+isa_temp_offset_c = 0.0
+steady_wind_north_ms = -2.8
+steady_wind_east_ms = 1.6
+steady_wind_down_ms = 0.0
+turbulence_intensity = "light"       # none | light | moderate | severe
+seed = 42
+
+[waypoints]
+# [North_m, East_m, Alt_m, Airspeed_ms]
+items = [
+    [520.0, 220.0, 95.0, 22.0],
+    [1080.0, 420.0, 110.0, 22.5],
+    [1180.0, -240.0, 115.0, 22.0],
+    [560.0, -360.0, 95.0, 22.0],
+    [220.0, -100.0, 65.0, 18.0],
+]

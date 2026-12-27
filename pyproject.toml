@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aerovalkyrie-vtol"
+version = "1.0.0"
+description = "6-DOF Autonomous QuadPlane eVTOL UAV simulation, ESKF state estimation, transition control, and mission analysis suite."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+    {name = "Sriram Manda"}
+]
+keywords = [
+    "aerospace",
+    "vtol",
+    "evtol",
+    "quadplane",
+    "uav",
+    "flight-dynamics",
+    "6-dof",
+    "control-systems",
+    "kalman-filter",
+    "autonomy",
+]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+    "ruff>=0.4",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
