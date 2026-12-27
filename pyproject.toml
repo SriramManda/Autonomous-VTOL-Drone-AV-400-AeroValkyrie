@@ -7,7 +7,7 @@ name = "aerovalkyrie-vtol"
 version = "1.0.0"
 description = "6-DOF Autonomous QuadPlane eVTOL UAV simulation, ESKF state estimation, transition control, and mission analysis suite."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = {text = "MIT"}
 authors = [
     {name = "Sriram Manda"}

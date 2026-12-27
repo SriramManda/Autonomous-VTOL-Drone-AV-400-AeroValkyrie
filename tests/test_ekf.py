@@ -39,6 +39,8 @@ class TestESKF(unittest.TestCase):
 
         self.assertLess(np.mean(errs[-50:]), 1.2)
         self.assertTrue(np.all(np.isfinite(eskf.cov)))
+        self.assertEqual(eskf.cov.shape, (16, 16))
+        self.assertLess(abs(eskf.baro_bias_m - sensors.baro_bias_m), 0.35)
 
 
 if __name__ == "__main__":

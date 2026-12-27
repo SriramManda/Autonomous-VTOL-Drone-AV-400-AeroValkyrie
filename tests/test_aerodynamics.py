@@ -43,8 +43,24 @@ class TestAerodynamics(unittest.TestCase):
         v_air = np.array([22.0, 0.0, 0.0])
         nose_down = self.aero.compute(v_air, np.zeros(3), 1.1, delta_e_norm=0.5, delta_a_norm=0.0, delta_r_norm=0.0)
         roll_right = self.aero.compute(v_air, np.zeros(3), 1.1, delta_e_norm=0.0, delta_a_norm=0.5, delta_r_norm=0.0)
+        yaw_left = self.aero.compute(v_air, np.zeros(3), 1.1, delta_e_norm=0.0, delta_a_norm=0.0, delta_r_norm=0.5)
         self.assertLess(nose_down.moment_b[1], 0.0)   # +elev TE down -> -pitch moment
         self.assertGreater(roll_right.moment_b[0], 0.0)  # +ail -> +roll moment
+        self.assertLess(yaw_left.moment_b[2], 0.0)    # +rud TE left -> -yaw moment (cn_dr < 0)
+
+    def test_peak_cl_matches_stall_speed_envelope(self) -> None:
+        alphas = np.linspace(0.0, np.deg2rad(20.0), 400)
+        peak_cl = max(self.aero.coefficients(float(a))[0] for a in alphas)
+        self.assertGreater(peak_cl, 1.25)
+        # 1g stall speed at 1300 m MSL (rho ~ 1.079 kg/m^3) must stay below min_fw_airspeed_ms
+        v_stall = np.sqrt(2.0 * self.cfg.weight_n / (1.079 * self.cfg.geometry.wing_area_m2 * peak_cl))
+        self.assertLess(v_stall, self.cfg.envelope.min_fw_airspeed_ms)
+
+    def test_dynamic_lift_incurs_drag_penalty(self) -> None:
+        v_air = np.array([22.0, 0.0, 0.0])
+        base = self.aero.compute(v_air, np.zeros(3), 1.1, delta_e_norm=0.0, delta_a_norm=0.0, delta_r_norm=0.0)
+        elev = self.aero.compute(v_air, np.zeros(3), 1.1, delta_e_norm=0.5, delta_a_norm=0.0, delta_r_norm=0.0)
+        self.assertGreater(elev.cd, base.cd)
 
 
 if __name__ == "__main__":

@@ -79,8 +79,8 @@ class AerodynamicsModel:
 
         Control inputs are normalized in [-1, 1]:
         - delta_e_norm > 0: trailing-edge down (nose-down moment via cm_de < 0)
-        - delta_a_norm > 0: positive roll command (right-wing down)
-        - delta_r_norm > 0: positive yaw command (nose right, via -cn_dr sign)
+        - delta_a_norm > 0: positive roll command (right-wing down, +L via cl_da > 0)
+        - delta_r_norm > 0: trailing-edge left (nose-left yaw moment via cn_dr < 0)
         """
         u, v, w = float(v_air_b[0]), float(v_air_b[1]), float(v_air_b[2])
         p, q, r = float(omega_b[0]), float(omega_b[1]), float(omega_b[2])
@@ -124,8 +124,14 @@ class AerodynamicsModel:
         sigma = self._stall_blend(alpha)
         att = 1.0 - sigma
 
-        cl = cl_static + att * (self.aero.cl_q * q_hat + self.aero.cl_de * de)
-        cd = cd_static
+        cl_dyn = att * (self.aero.cl_q * q_hat + self.aero.cl_de * de)
+        cl = cl_static + cl_dyn
+        # Include induced drag from dynamic/elevator lift plus small surface deflection drag
+        # so pitch rate and elevator deflections never generate free lift without drag penalty.
+        cd_ind_static = ((cl_static ** 2) / (np.pi * self.ar * self.aero.oswald_e)) * att
+        cd_ind_total = ((cl ** 2) / (np.pi * self.ar * self.aero.oswald_e)) * att
+        cd_ctrl = 0.008 * (de * de + da * da + dr * dr) * att
+        cd = cd_static + max(0.0, cd_ind_total - cd_ind_static) + cd_ctrl
         cy = self.aero.cy_beta * beta + self.aero.cy_r * r_hat + self.aero.cy_dr * dr
 
         lift = q_bar * s * cl

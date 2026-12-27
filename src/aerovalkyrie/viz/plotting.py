@@ -142,8 +142,8 @@ def plot_control_telemetry(result: MissionResult, out_path: Path) -> None:
 
     ax = axes[0, 1]
     ax.plot(t, tel.airspeed_ms, color=BLUE, linewidth=2.0, label="True Airspeed (m/s)")
-    ax.axhline(14.8, color=YELLOW, linestyle=":", linewidth=1.1, label="Min FW Airspeed")
-    ax.axhline(22.0, color=GREEN, linestyle="--", linewidth=1.1, label="Nominal Cruise")
+    ax.axhline(16.5, color=YELLOW, linestyle=":", linewidth=1.1, label="Min FW Airspeed (16.5)")
+    ax.axhline(22.0, color=GREEN, linestyle="--", linewidth=1.1, label="Nominal Cruise (22.0)")
     ax2 = ax.twinx()
     ax2.plot(t, tel.fw_blend * 100.0, color=ORANGE, alpha=0.85, linewidth=1.4, label="FW Blend (%)")
     ax2.set_ylabel("FW Authority (%)", color=ORANGE)
@@ -196,7 +196,7 @@ def plot_energy_aerodynamics(result: MissionResult, out_path: Path) -> None:
     ax.plot(t, tel.battery_soc * 100.0, color=GREEN, linewidth=2.0, label="SoC (%)")
     ax.set_ylabel("State of Charge (%)", color=GREEN)
     ax.set_xlabel("Time (s)")
-    ax.set_title("6S 20Ah Battery Discharge & Thermal", fontweight="bold")
+    ax.set_title("12S 10Ah Battery Discharge & Voltage", fontweight="bold")
     ax2 = ax.twinx()
     ax2.plot(t, tel.battery_voltage_v, color=CYAN, linewidth=1.5, linestyle="--", label="Pack Voltage (V)")
     ax2.set_ylabel("Terminal Voltage (V)", color=CYAN)
@@ -219,27 +219,50 @@ def plot_eskf_estimation(result: MissionResult, out_path: Path) -> None:
     tel = result.telemetry
     t = tel.time_s
     err = tel.est_pos_ned - tel.pos_ned
-    fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.4), dpi=160, sharex=True)
-    _apply_theme(fig, list(axes))
+    fig, axes = plt.subplots(2, 2, figsize=(13.6, 7.6), dpi=160, sharex=True)
+    _apply_theme(fig, list(axes.flat))
 
     labels = ["North Position Error", "East Position Error", "Down Position Error"]
     colors = [CYAN, ORANGE, GREEN]
-    for idx, ax in enumerate(axes):
+    for idx in range(3):
+        ax = axes.flat[idx]
         sigma = tel.eskf_pos_std_m[:, idx]
-        ax.plot(t, err[:, idx], color=colors[idx], linewidth=1.2, label="ESKF Error")
+        ax.plot(t, err[:, idx], color=colors[idx], linewidth=1.15, label="ESKF Error")
         ax.fill_between(t, -3.0 * sigma, 3.0 * sigma, color=colors[idx], alpha=0.16, label="±3σ Bound")
         ax.set_title(labels[idx], fontweight="bold")
-        ax.set_xlabel("Time (s)")
         ax.set_ylabel("Error (m)")
+        if idx >= 2:
+            ax.set_xlabel("Time (s)")
         ax.legend(facecolor=BG_DARK, edgecolor=GRID_COLOR, labelcolor=TEXT_COLOR, fontsize=8.0)
 
+    # 4th panel: Barometer bias estimation convergence (16th ESKF state)
+    ax_b = axes.flat[3]
+    b_sig = tel.eskf_baro_bias_std_m
+    ax_b.plot(t, tel.eskf_baro_bias_m, color=MAGENTA, linewidth=1.5, label="Estimated Baro Bias")
+    ax_b.axhline(tel.true_baro_bias_m, color=GREEN, linestyle="--", linewidth=1.3, label=f"True Bias ({tel.true_baro_bias_m:.2f} m)")
+    ax_b.fill_between(
+        t,
+        tel.eskf_baro_bias_m - 3.0 * b_sig,
+        tel.eskf_baro_bias_m + 3.0 * b_sig,
+        color=MAGENTA,
+        alpha=0.15,
+        label="±3σ Bound",
+    )
+    ax_b.set_title("Barometer Bias Estimation (16th State)", fontweight="bold")
+    ax_b.set_xlabel("Time (s)")
+    ax_b.set_ylabel("Bias (m)")
+    ax_b.legend(facecolor=BG_DARK, edgecolor=GRID_COLOR, labelcolor=TEXT_COLOR, fontsize=8.0)
+
+    rmse = float(result.summary["eskf_pos_rmse_m"])
+    nees = float(result.summary.get("eskf_mean_nees", 0.0))
+    cov3 = float(result.summary.get("eskf_within_3sigma_pct", 0.0))
     fig.suptitle(
-        f"15-State Error-State EKF Consistency (3D Position RMSE = {result.summary['eskf_pos_rmse_m']:.2f} m)",
+        f"16-State ESKF Consistency | 3D RMSE: {rmse:.2f} m | Mean NEES: {nees:.2f} (ideal 3.0) | Within ±3σ: {cov3:.1f}%",
         color=TEXT_COLOR,
-        fontsize=12.5,
+        fontsize=12.0,
         fontweight="bold",
     )
-    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    fig.tight_layout(rect=[0, 0, 1, 0.95])
     fig.savefig(out_path, dpi=160, facecolor=BG_DARK)
     plt.close(fig)
 
@@ -305,7 +328,7 @@ def plot_monte_carlo_summary(mc: MonteCarloResult, out_path: Path) -> None:
     axes[0].hist(mc.landing_errors_m, bins=max(6, mc.n_trials // 2), color=CYAN, edgecolor=BG_DARK, alpha=0.85)
     axes[0].axvline(mc.cep50_m, color=GREEN, linestyle="--", linewidth=1.8, label=f"CEP50: {mc.cep50_m:.2f} m")
     axes[0].axvline(mc.cep95_m, color=ORANGE, linestyle="--", linewidth=1.8, label=f"CEP95: {mc.cep95_m:.2f} m")
-    axes[0].set_title(f"Touchdown Dispersion (N={mc.n_trials}, Success={mc.completion_rate*100:.0f}%)", fontweight="bold")
+    axes[0].set_title(f"Touchdown Dispersion (N={mc.n_trials}, On-Pad={mc.completion_rate*100:.1f}%)", fontweight="bold")
     axes[0].set_xlabel("Horizontal Landing Error (m)")
     axes[0].set_ylabel("Trials")
     axes[0].legend(facecolor=BG_DARK, edgecolor=GRID_COLOR, labelcolor=TEXT_COLOR)

@@ -105,7 +105,14 @@ class PropulsionModel:
     def lift_power_for_thrusts(
         self, thrusts_n: np.ndarray, climb_rate_body_ms: float, rho: float
     ) -> float:
-        """Momentum-theory electrical power (W) for the 4 vertical lift rotors."""
+        """Exact axial momentum-theory electrical power (W) for the 4 vertical lift rotors.
+
+        For axial climb rate v_c (clamped above vortex-ring onset), induced velocity is:
+            v_i = -0.5 * v_c + sqrt((0.5 * v_c)^2 + v_h^2)
+        Shaft power separates ideal axial power T*(v_c + v_i) from rotor profile loss
+        estimated via Figure of Merit: P_0 = (1/FM - 1) * T * v_h.
+        At hover (v_c = 0), this reduces identically to P_shaft = T * v_h / FM.
+        """
         a_disk = self.p.lift_disk_area_m2
         fm = self.p.lift_figure_of_merit
         eta = self.p.lift_esc_efficiency
@@ -114,13 +121,15 @@ class PropulsionModel:
             t = max(0.0, float(t_val))
             if t < 1e-3:
                 continue
-            v_h = np.sqrt(t / (2.0 * rho * a_disk))
-            # Axial climb correction (clamped to avoid vortex-ring-state singularity)
+            v_h = float(np.sqrt(t / (2.0 * rho * a_disk)))
+            # Clamp descent below vortex-ring onset to avoid momentum-theory singularity
             v_c = clamp(climb_rate_body_ms, -0.8 * v_h, 15.0)
-            p_hover = (t * v_h) / fm
-            p_climb = 0.5 * t * (v_c + np.sqrt(v_c * v_c + 4.0 * v_h * v_h)) / (2.0 * fm)
-            # Small profile drag penalty for spinning unloaded prop
-            total_w += max(p_hover * 0.85, p_climb) / eta
+            v_i = -0.5 * v_c + float(np.sqrt((0.5 * v_c) ** 2 + v_h * v_h))
+            p_ideal = t * (v_c + v_i)
+            p_profile = ((1.0 / fm) - 1.0) * t * v_h
+            # Floor at profile loss in steep windmilling descent
+            p_shaft = max(p_profile, p_ideal + p_profile)
+            total_w += p_shaft / eta
         return float(total_w)
 
     def step(
@@ -145,7 +154,8 @@ class PropulsionModel:
         alpha_push = float(dt / (self.p.pusher_motor_tau_s + dt))
         self.pusher_thrust_n = self.pusher_thrust_n + alpha_push * (t_push_target - self.pusher_thrust_n)
 
-        # Total lift force acts along -z_b; pusher acts along +x_b
+        # Total lift force acts along -z_b; pusher thrust axis acts along +x_b through CG
+        # (vertical offset assumed zero; pusher_arm_m is kept in config for geometric reference).
         wrench_lift = self.mixer @ self.lift_thrusts_n
         force_b = np.array([self.pusher_thrust_n, 0.0, -wrench_lift[0]], dtype=float)
         moment_b = np.array([wrench_lift[1], wrench_lift[2], wrench_lift[3]], dtype=float)

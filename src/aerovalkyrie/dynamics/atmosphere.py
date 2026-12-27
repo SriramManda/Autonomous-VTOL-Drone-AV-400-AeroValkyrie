@@ -55,7 +55,14 @@ TURBULENCE_SIGMA_MAP = {
 
 
 class DrydenWindModel:
-    """Steady wind plus MIL-F-8785C-inspired low-altitude Dryden gust filter."""
+    """Steady wind plus MIL-F-8785C low-altitude linear Dryden gust shaping filters.
+
+    Implements:
+    - 1st-order Dryden longitudinal gust filter for u_g.
+    - 2nd-order Dryden lateral/vertical gust filters for v_g, w_g using
+      H(s) = sigma * sqrt(L / (pi*V)) * (1 + sqrt(3)*tau*s) / (1 + tau*s)^2
+      integrated via sub-stepped state-space updates (zero rotational gusts p_g, q_g, r_g).
+    """
 
     def __init__(
         self,
@@ -70,17 +77,45 @@ class DrydenWindModel:
         self.intensity = intensity
         self.rng = np.random.default_rng(seed)
 
-        # Internal shaping-filter states
+        # Internal shaping-filter states (1st-order u; 2nd-order v, w)
         self._u_g = 0.0
-        self._v_g = 0.0
-        self._w_g = 0.0
+        self._v_x1 = 0.0
+        self._v_x2 = 0.0
+        self._w_x1 = 0.0
+        self._w_x2 = 0.0
 
     def reset(self, seed: int | None = None) -> None:
         if seed is not None:
             self.rng = np.random.default_rng(seed)
         self._u_g = 0.0
-        self._v_g = 0.0
-        self._w_g = 0.0
+        self._v_x1 = 0.0
+        self._v_x2 = 0.0
+        self._w_x1 = 0.0
+        self._w_x2 = 0.0
+
+    @staticmethod
+    def _step_second_order(
+        x1: float, x2: float, sigma: float, tau: float, dt: float, noise: float
+    ) -> tuple[float, float, float]:
+        """Advance 2nd-order Dryden filter H(s) = sigma*sqrt(tau/pi)*(1 + sqrt(3)*tau*s)/(1 + tau*s)^2.
+
+        Uses exact continuous-time white-noise scaling (1/sqrt(dt)) with sub-stepping for stability.
+        """
+        n_sub = max(1, int(np.ceil(dt / 0.01)))
+        h = dt / n_sub
+        inv_tau = 1.0 / tau
+        sqrt3_tau = float(np.sqrt(3.0)) * tau
+        # White noise scaled for continuous-time unit PSD across full step
+        w = noise / float(np.sqrt(dt))
+        for _ in range(n_sub):
+            dx1 = x2
+            dx2 = -2.0 * inv_tau * x2 - (inv_tau * inv_tau) * x1 + (inv_tau * inv_tau) * w
+            x1 += h * dx1
+            x2 += h * dx2
+        # Exact analytical stationary variance check:
+        # Var(x1 + sqrt(3)*tau*x2) = (1/(2*pi*tau)) * int (1 + 3*u^2)/(1 + u^2)^2 du = 1/tau
+        out = sigma * float(np.sqrt(tau)) * (x1 + sqrt3_tau * x2)
+        return x1, x2, out
 
     def step(self, dt: float, alt_agl_m: float, airspeed_ms: float) -> np.ndarray:
         """Advance Dryden gust state and return total wind vector in NED (m/s)."""
@@ -98,14 +133,15 @@ class DrydenWindModel:
         tau_w = max(l_w / v_eff, 0.25)
 
         a_u = float(np.exp(-dt / tau_u))
-        a_v = float(np.exp(-dt / tau_v))
-        a_w = float(np.exp(-dt / tau_w))
-
         self._u_g = a_u * self._u_g + self.sigma_u * np.sqrt(1.0 - a_u * a_u) * self.rng.standard_normal()
-        self._v_g = a_v * self._v_g + self.sigma_v * np.sqrt(1.0 - a_v * a_v) * self.rng.standard_normal()
-        self._w_g = a_w * self._w_g + self.sigma_w * np.sqrt(1.0 - a_w * a_w) * self.rng.standard_normal()
+        self._v_x1, self._v_x2, v_g = self._step_second_order(
+            self._v_x1, self._v_x2, self.sigma_v, tau_v, dt, float(self.rng.standard_normal())
+        )
+        self._w_x1, self._w_x2, w_g = self._step_second_order(
+            self._w_x1, self._w_x2, self.sigma_w, tau_w, dt, float(self.rng.standard_normal())
+        )
 
         # Soften gusts right on the ground for realistic pad startup
         ground_fade = float(np.clip(alt_agl_m / 6.0, 0.0, 1.0))
-        gust_ned = ground_fade * np.array([self._u_g, self._v_g, self._w_g], dtype=float)
+        gust_ned = ground_fade * np.array([self._u_g, v_g, w_g], dtype=float)
         return self.steady_wind_ned + gust_ned

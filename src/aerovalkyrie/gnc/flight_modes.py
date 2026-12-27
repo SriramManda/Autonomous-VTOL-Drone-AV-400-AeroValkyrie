@@ -79,7 +79,7 @@ class MissionStateMachine:
                 self._set_mode(FlightMode.TRANSITION_FWD)
 
         elif self.mode == FlightMode.TRANSITION_FWD:
-            if airspeed_ms >= 19.2 and self.mode_timer_s >= 2.0:
+            if airspeed_ms >= 20.5 and self.mode_timer_s >= 2.0:
                 self._set_mode(FlightMode.CRUISE)
             elif self.mode_timer_s >= 16.0:
                 self._set_mode(FlightMode.CRUISE)
@@ -110,9 +110,9 @@ class MissionStateMachine:
 
         elif self.mode == FlightMode.APPROACH_HOVER:
             ground_speed = float(np.linalg.norm(vel_ned[0:2]))
-            if horiz_home <= self.mission.landing_acceptance_radius_m + 3.0 and ground_speed < 1.2:
+            if horiz_home <= self.mission.landing_acceptance_radius_m + 1.0 and ground_speed < 1.2:
                 self._set_mode(FlightMode.LAND)
-            elif self.mode_timer_s >= 75.0:
+            elif self.mode_timer_s >= 90.0:
                 self._set_mode(FlightMode.LAND)
 
         elif self.mode == FlightMode.LAND:

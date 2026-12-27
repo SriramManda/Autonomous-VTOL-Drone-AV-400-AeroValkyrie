@@ -24,6 +24,10 @@ class TestTrimAndEnvelope(unittest.TestCase):
         pts = compute_flight_envelope(cfg)
         self.assertGreater(max(p.range_km for p in pts), 60.0)
         self.assertGreater(max(p.endurance_min for p in pts), 55.0)
+        self.assertTrue(all(p.converged for p in pts))
+        # Sub-stall speeds must be marked non-converged when included
+        all_pts = compute_flight_envelope(cfg, include_unconverged=True)
+        self.assertFalse(all_pts[0].converged)
 
 
 if __name__ == "__main__":

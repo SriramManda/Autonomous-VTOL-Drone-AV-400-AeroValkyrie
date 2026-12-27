@@ -41,6 +41,7 @@ class EnvelopePoint:
     total_power_w: float
     endurance_min: float
     range_km: float
+    converged: bool = True
 
 
 def solve_level_trim(
@@ -114,8 +115,14 @@ def compute_flight_envelope(
     altitude_m: float = 100.0,
     base_altitude_msl_m: float = 1200.0,
     usable_soc: float = 0.80,
+    residual_tol: float = 1e-3,
+    include_unconverged: bool = False,
 ) -> list[EnvelopePoint]:
-    """Sweep steady level flight across airspeeds to produce power/endurance/range curves."""
+    """Sweep steady level flight across airspeeds to produce power/endurance/range curves.
+
+    By default, non-converged (sub-stall) trim points where residual_norm >= residual_tol
+    are excluded so envelope plots never display invalid clamped solutions.
+    """
     if airspeeds_ms is None:
         airspeeds_ms = np.linspace(14.0, 31.0, 35)
 
@@ -125,6 +132,9 @@ def compute_flight_envelope(
     points: list[EnvelopePoint] = []
     for va in airspeeds_ms:
         trim = solve_level_trim(config, float(va), altitude_m, base_altitude_msl_m)
+        converged = trim.residual_norm < residual_tol
+        if not converged and not include_unconverged:
+            continue
         total_w = trim.electrical_power_w + hotel_w
         endurance_h = usable_energy_wh / max(total_w, 1.0)
         range_km = (float(va) * endurance_h * 3600.0) / 1000.0
@@ -140,6 +150,7 @@ def compute_flight_envelope(
                 total_power_w=total_w,
                 endurance_min=endurance_h * 60.0,
                 range_km=range_km,
+                converged=converged,
             )
         )
     return points

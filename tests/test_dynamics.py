@@ -51,6 +51,20 @@ class TestDynamics(unittest.TestCase):
         self.assertLess(s1.soc, s0.soc)
         self.assertLess(s1.voltage_v, s1.open_circuit_v)
         self.assertGreater(s1.energy_used_wh, s0.energy_used_wh)
+        self.assertGreater(s1.voltage_v, self.cfg.battery.empty_voltage_v)
+
+    def test_exact_momentum_theory_hover_and_climb_power(self) -> None:
+        rho = 1.079
+        thrusts = np.array([self.cfg.weight_n / 4.0] * 4)
+        vh = np.sqrt(thrusts[0] / (2.0 * rho * self.cfg.propulsion.lift_disk_area_m2))
+        expected_hover_w = (
+            4.0 * (thrusts[0] * vh / self.cfg.propulsion.lift_figure_of_merit)
+            / self.cfg.propulsion.lift_esc_efficiency
+        )
+        actual_hover_w = self.prop.lift_power_for_thrusts(thrusts, 0.0, rho)
+        self.assertAlmostEqual(actual_hover_w, expected_hover_w, delta=0.5)
+        climb_w = self.prop.lift_power_for_thrusts(thrusts, 2.0, rho)
+        self.assertGreater(climb_w, actual_hover_w)
 
 
 if __name__ == "__main__":

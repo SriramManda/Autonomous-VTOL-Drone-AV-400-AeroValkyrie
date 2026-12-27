@@ -21,26 +21,34 @@ class FixedWingCommand:
 
 
 class FixedWingController:
-    """Total Energy Control System (TECS) + cascaded fixed-wing attitude control.
+    """Lambregts Total Energy Control System (TECS) + cascaded fixed-wing attitude control.
 
-    Note on control sign conventions matching AerodynamicsModel:
+    Uses true specific energy rate errors:
+      STE_dot = (h_dot_cmd - h_dot)/V + (V_dot_cmd - V_dot)/g  -> throttle
+      SBE_dot = (h_dot_cmd - h_dot)/V - (V_dot_cmd - V_dot)/g  -> pitch attitude
+
+    Control sign conventions matching AerodynamicsModel:
     - elevator > 0 -> trailing-edge down -> nose DOWN (cm_de < 0)
     - aileron  > 0 -> positive roll moment (+L, right wing down)
-    - rudder   > 0 -> negative yaw moment (cn_dr < 0), so invert sign for +yaw damping
+    - rudder   > 0 -> trailing-edge left -> nose LEFT (cn_dr < 0), so invert sign for +yaw damping
     """
 
     def __init__(self, config: VehicleConfig) -> None:
         self.cfg = config
-        self._spd_int = 0.0
-        self._alt_int = 0.0
+        self._ste_int = 0.0
+        self._sbe_int = 0.0
         self._pitch_int = 0.0
         self._roll_int = 0.0
+        self._prev_va: float | None = None
+        self._va_dot_filt = 0.0
 
     def reset(self) -> None:
-        self._spd_int = 0.0
-        self._alt_int = 0.0
+        self._ste_int = 0.0
+        self._sbe_int = 0.0
         self._pitch_int = 0.0
         self._roll_int = 0.0
+        self._prev_va = None
+        self._va_dot_filt = 0.0
 
     def compute(
         self,
@@ -59,28 +67,44 @@ class FixedWingController:
         roll, pitch, _ = quat_to_euler(quat)
         va = max(airspeed_ms, 5.0)
         climb_rate = -vz_down_ms
-
-        # Desired climb rate from altitude error
-        alt_err = target_alt_m - alt_m
-        h_dot_cmd = clamp(0.28 * alt_err, -self.cfg.envelope.max_descent_rate_ms, self.cfg.envelope.max_climb_rate_ms)
-        spd_err = target_airspeed_ms - airspeed_ms
-
-        # Specific energy rates (m/s^2)
         g = 9.80665
-        ste_err = (alt_err * g) / va + spd_err * 1.4
-        sbe_err = (alt_err * g) / va - spd_err * 1.4
 
-        self._spd_int = clamp(self._spd_int + ste_err * dt, -18.0, 18.0)
-        self._alt_int = clamp(self._alt_int + sbe_err * dt, -14.0, 14.0)
+        # Low-pass filtered airspeed derivative (suppresses Pitot measurement noise)
+        if self._prev_va is None:
+            va_dot_raw = 0.0
+        else:
+            va_dot_raw = clamp((airspeed_ms - self._prev_va) / max(dt, 1e-3), -10.0, 10.0)
+        self._prev_va = float(airspeed_ms)
+        alpha_f = float(dt / (0.35 + dt))
+        self._va_dot_filt += alpha_f * (va_dot_raw - self._va_dot_filt)
 
-        # Throttle manages total energy (altitude + speed)
-        thr_trim = 0.34
-        thr_cmd = thr_trim + 0.022 * ste_err + 0.004 * self._spd_int + 0.045 * (h_dot_cmd - climb_rate)
+        # Desired flight-path angle (h_dot_cmd / V) and longitudinal acceleration (V_dot_cmd / g)
+        alt_err = target_alt_m - alt_m
+        h_dot_cmd = clamp(0.30 * alt_err, -self.cfg.envelope.max_descent_rate_ms, self.cfg.envelope.max_climb_rate_ms)
+        gamma_cmd = clamp(h_dot_cmd / va, -0.22, 0.25)
+        gamma_act = clamp(climb_rate / va, -0.4, 0.4)
+
+        spd_err = target_airspeed_ms - airspeed_ms
+        v_dot_cmd = clamp(0.45 * spd_err, -2.5, 2.5)
+
+        # Dimensionless Lambregts specific total & balance energy rate errors
+        ste_dot_err = (gamma_cmd - gamma_act) + (v_dot_cmd - self._va_dot_filt) / g
+        sbe_dot_err = (gamma_cmd - gamma_act) - (v_dot_cmd - self._va_dot_filt) / g
+
+        # Anti-windup: integrate only when overrides are inactive
+        if override_throttle is None:
+            self._ste_int = clamp(self._ste_int + ste_dot_err * dt, -1.6, 1.6)
+        if override_pitch_rad is None:
+            self._sbe_int = clamp(self._sbe_int + sbe_dot_err * dt, -0.9, 0.9)
+
+        # Equilibrium cruise thrust feed-forward (drag / available thrust at target speed)
+        thr_ff = 0.22 + 0.004 * max(0.0, target_airspeed_ms - 18.0)
+        thr_cmd = thr_ff + 1.15 * ste_dot_err + 0.28 * self._ste_int + 0.045 * spd_err
         pusher_thr = clamp(thr_cmd if override_throttle is None else override_throttle, 0.0, 1.0)
 
-        # Pitch manages energy balance (trade airspeed for altitude)
-        pitch_trim = 0.032
-        pitch_cmd = pitch_trim + 0.011 * sbe_err + 0.0022 * self._alt_int + 0.042 * (h_dot_cmd - climb_rate)
+        # Pitch manages energy balance (trade speed for altitude)
+        pitch_trim = 0.055
+        pitch_cmd = pitch_trim + 0.72 * sbe_dot_err + 0.22 * self._sbe_int + 0.008 * alt_err - 0.016 * spd_err
         pitch_cmd = clamp(
             pitch_cmd if override_pitch_rad is None else override_pitch_rad,
             -0.24,

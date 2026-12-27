@@ -54,6 +54,10 @@ class MissionTelemetry:
     rudder_cmd: np.ndarray
     modes: list[str]
     eskf_pos_std_m: np.ndarray
+    eskf_pos_nees: np.ndarray
+    eskf_baro_bias_m: np.ndarray
+    eskf_baro_bias_std_m: np.ndarray
+    true_baro_bias_m: float
 
 
 @dataclass
@@ -141,6 +145,9 @@ class MissionSimulator:
         da_buf = np.zeros(n_steps, dtype=float)
         dr_buf = np.zeros(n_steps, dtype=float)
         std_buf = np.zeros((n_steps, 3), dtype=float)
+        nees_buf = np.zeros(n_steps, dtype=float)
+        baro_bias_buf = np.zeros(n_steps, dtype=float)
+        baro_bias_std_buf = np.zeros(n_steps, dtype=float)
         modes: list[str] = []
 
         last_spec_force = np.array([0.0, 0.0, -9.80665], dtype=float)
@@ -151,6 +158,7 @@ class MissionSimulator:
         distance_flown_m = 0.0
         transition_fwd_start: float | None = None
         transition_fwd_end: float | None = None
+        rev_fw_latch = 1.0
         final_idx = n_steps
 
         for i in range(n_steps):
@@ -177,6 +185,8 @@ class MissionSimulator:
                 transition_fwd_start = t_now
             if prev_mode == FlightMode.TRANSITION_FWD and mode == FlightMode.CRUISE:
                 transition_fwd_end = t_now
+            if mode == FlightMode.TRANSITION_REV and prev_mode != FlightMode.TRANSITION_REV:
+                rev_fw_latch = 0.65
 
             # Compute controls per flight mode
             nav_alt = -float(nav_pos[2])
@@ -331,8 +341,9 @@ class MissionSimulator:
                     override_pitch_rad=0.08,
                     override_throttle=0.0,
                 )
-                # Ramp lift rotors immediately to maintain altitude cleanly during back-transition
-                w_fw = trans.fw_blend(nav_va) * 0.65
+                # Monotonically latch FW blend downward so wind gusts never re-engage the wing
+                w_fw = min(rev_fw_latch, trans.fw_blend(nav_va) * 0.65)
+                rev_fw_latch = w_fw
                 w_mc = max(0.55, 1.0 - w_fw)
                 lift_cmd = np.clip(mc_out.lift_throttles * w_mc, 0.0, 1.0)
                 pusher_cmd = 0.0
@@ -433,6 +444,10 @@ class MissionSimulator:
             da_buf[i] = ail_cmd
             dr_buf[i] = rud_cmd
             std_buf[i] = est.pos_std_m
+            e_pos = est.pos_ned - state.pos_ned
+            nees_buf[i] = float(e_pos.T @ np.linalg.solve(est.pos_cov, e_pos))
+            baro_bias_buf[i] = est.baro_bias_m
+            baro_bias_std_buf[i] = est.baro_bias_std_m
             modes.append(mode.value)
 
         sl = slice(0, final_idx)
@@ -467,11 +482,26 @@ class MissionSimulator:
             rudder_cmd=dr_buf[sl],
             modes=modes[:final_idx],
             eskf_pos_std_m=std_buf[sl],
+            eskf_pos_nees=nees_buf[sl],
+            eskf_baro_bias_m=baro_bias_buf[sl],
+            eskf_baro_bias_std_m=baro_bias_std_buf[sl],
+            true_baro_bias_m=float(sensors.baro_bias_m),
         )
 
-        pos_err = np.linalg.norm(telemetry.pos_ned - telemetry.est_pos_ned, axis=1)
+        pos_err_vec = telemetry.est_pos_ned - telemetry.pos_ned
+        pos_err = np.linalg.norm(pos_err_vec, axis=1)
+        within_3sig = np.abs(pos_err_vec) <= 3.0 * telemetry.eskf_pos_std_m
         landing_err = float(np.linalg.norm(state.pos_ned[0:2]))
-        completed = fsm.mode == FlightMode.COMPLETED
+        on_pad_limit_m = self.mission.landing_acceptance_radius_m + 1.0
+        touchdown = fsm.mode == FlightMode.COMPLETED
+        completed = bool(touchdown and landing_err <= on_pad_limit_m)
+        final_mode_label = (
+            "COMPLETED"
+            if completed
+            else ("OFF_PAD_LAND" if touchdown else fsm.mode.value)
+        )
+        cruise_mask = np.array([m == "CRUISE" for m in telemetry.modes], dtype=bool)
+        mean_cruise_va = float(np.mean(telemetry.airspeed_ms[cruise_mask])) if np.any(cruise_mask) else 0.0
         trans_dur = (
             float(transition_fwd_end - transition_fwd_start)
             if transition_fwd_start is not None and transition_fwd_end is not None
@@ -481,17 +511,23 @@ class MissionSimulator:
         summary: dict[str, float | str | bool] = {
             "mission_name": self.mission.name,
             "completed": completed,
-            "final_mode": fsm.mode.value,
+            "touchdown": touchdown,
+            "final_mode": final_mode_label,
             "flight_time_s": float(telemetry.time_s[-1]) if final_idx > 0 else 0.0,
             "distance_flown_km": float(distance_flown_m / 1000.0),
             "max_altitude_m": float(max_alt_m),
             "max_airspeed_ms": float(max_speed_ms),
+            "mean_cruise_airspeed_ms": mean_cruise_va,
             "peak_cruise_ld": float(max_ld),
             "forward_transition_time_s": trans_dur,
             "landing_error_m": landing_err,
             "energy_used_wh": float(battery.energy_used_wh),
             "final_soc_pct": float(battery.soc * 100.0),
+            "min_battery_voltage_v": float(np.min(telemetry.battery_voltage_v)) if final_idx > 0 else 0.0,
             "peak_battery_temp_c": float(np.max(telemetry.battery_temp_c)) if final_idx > 0 else 0.0,
             "eskf_pos_rmse_m": float(np.sqrt(np.mean(pos_err ** 2))) if final_idx > 0 else 0.0,
+            "eskf_mean_nees": float(np.mean(telemetry.eskf_pos_nees)) if final_idx > 0 else 0.0,
+            "eskf_within_3sigma_pct": float(np.mean(within_3sig) * 100.0) if final_idx > 0 else 0.0,
+            "eskf_rejected_updates": float(eskf.rejected_updates),
         }
         return MissionResult(telemetry=telemetry, summary=summary)

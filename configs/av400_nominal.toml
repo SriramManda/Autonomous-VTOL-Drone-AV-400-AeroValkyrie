@@ -27,13 +27,13 @@ cl0 = 0.28                   # Zero-AoA lift coefficient (cambered low-Re airfoi
 cl_alpha = 5.15              # Lift curve slope (1/rad)
 cl_q = 4.20                  # Pitch-rate lift derivative
 cl_de = 0.35                 # Elevator lift derivative
-cl_max = 1.42                # Positive stall CL
+cl_max = 1.36                # Positive stall CL cap (matches blended peak ~1.33)
 cl_min = -0.95               # Negative stall CL
-alpha_stall_rad = 0.244      # ~14.0 deg onset of stall blend
-alpha_blend_rad = 0.055      # Smooth sigmoid transition width (Viterna-Corrigan blend)
+alpha_stall_rad = 0.268      # ~15.4 deg sigmoid midpoint (peak CL near ~12.7 deg)
+alpha_blend_rad = 0.018      # ~1.03 deg transition width (Beard & McLain M ~ 55)
 
-cd0 = 0.026                  # Zero-lift parasitic drag coefficient
-oswald_e = 0.84              # Oswald span efficiency factor
+cd0 = 0.036                  # Zero-lift parasitic drag (includes twin booms, pods, stopped props, gimbal)
+oswald_e = 0.78              # Oswald span efficiency factor
 cd_fuselage_flat_m2 = 0.032  # Effective broadside drag area for hover/vertical descent
 cd_wing_flat_m2 = 0.72       # Wing flat-plate drag area at 90 deg AoA
 
@@ -72,7 +72,7 @@ lift_torque_ratio_m = 0.028          # Reaction torque / thrust ratio (kQ/kT)
 lift_figure_of_merit = 0.72          # Hover aerodynamic efficiency (FM)
 lift_esc_efficiency = 0.87           # Motor + ESC electrical efficiency
 
-# 1x rear pusher propeller (14"x8" carbon prop)
+# 1x rear pusher propeller (14"x8" carbon prop; thrust axis aligned through CG)
 pusher_prop_diameter_m = 0.3556
 pusher_max_static_thrust_n = 62.0
 pusher_pitch_speed_ms = 39.0         # Airspeed at which static thrust approaches zero
@@ -81,13 +81,13 @@ pusher_prop_efficiency = 0.76
 pusher_esc_efficiency = 0.89
 
 [battery]
-# 6S 20 Ah Li-Ion / LiPo hybrid pack (~444 Wh)
-cells_series = 6
-nominal_voltage_v = 22.2
-full_voltage_v = 25.2
-empty_voltage_v = 18.0
-capacity_ah = 20.0
-internal_resistance_ohm = 0.048
+# 12S 10 Ah Li-Ion / LiPo hybrid pack (~444 Wh, halves current vs 6S to prevent voltage brownout)
+cells_series = 12
+nominal_voltage_v = 44.4
+full_voltage_v = 50.4
+empty_voltage_v = 36.0
+capacity_ah = 10.0
+internal_resistance_ohm = 0.085
 avionics_power_w = 24.0
 payload_power_w = 18.0
 thermal_mass_j_per_k = 1850.0
@@ -96,10 +96,10 @@ ambient_temp_c = 15.0
 
 [envelope]
 cruise_airspeed_ms = 22.0
-min_fw_airspeed_ms = 14.8
+min_fw_airspeed_ms = 16.5            # > 1.05x true 1g stall speed (~15.6 m/s at 1300 m MSL)
 max_airspeed_ms = 30.0
-transition_start_ms = 13.5
-transition_end_ms = 19.5
+transition_start_ms = 15.0
+transition_end_ms = 20.5             # Full FW handover at ~1.3x stall speed
 max_climb_rate_ms = 5.0
 max_descent_rate_ms = 3.5
 max_bank_rad = 0.61                  # 35 deg

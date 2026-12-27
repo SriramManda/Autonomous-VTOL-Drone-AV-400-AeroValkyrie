@@ -20,6 +20,14 @@ class TestMissionE2E(unittest.TestCase):
         self.assertGreater(res.summary["peak_cruise_ld"], 10.0)
         self.assertLess(res.summary["eskf_pos_rmse_m"], 3.0)
         self.assertGreater(res.summary["final_soc_pct"], 80.0)
+        self.assertGreater(res.summary["min_battery_voltage_v"], vehicle.battery.empty_voltage_v)
+        self.assertGreater(res.summary["eskf_within_3sigma_pct"], 95.0)
+        self.assertAlmostEqual(res.summary["mean_cruise_airspeed_ms"], 22.0, delta=1.5)
+        # Ensure back-transition FW blend never re-engages upward after reverse transition starts
+        rev_idx = [i for i, m in enumerate(res.telemetry.modes) if m == "TRANSITION_REV"]
+        if rev_idx:
+            blends = res.telemetry.fw_blend[rev_idx]
+            self.assertTrue(all(blends[i + 1] <= blends[i] + 1e-6 for i in range(len(blends) - 1)))
 
 
 if __name__ == "__main__":
